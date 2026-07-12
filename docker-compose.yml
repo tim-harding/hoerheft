@@ -1,0 +1,17 @@
+services:
+  hoerheft:
+    build: .
+    image: hoerheft:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-4-8}
+      PORT: 3000
+      DATA_DIR: /data
+    volumes:
+      - hoerheft-data:/data
+
+volumes:
+  hoerheft-data:

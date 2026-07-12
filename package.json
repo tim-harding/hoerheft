@@ -1,0 +1,23 @@
+{
+  "name": "hoerheft",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hörheft — a field notebook for words heard in Schwäbisch Gmünd",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm run dev --prefix client",
+    "install:client": "npm install --prefix client",
+    "build": "npm install --prefix client && npm run build --prefix client",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
+    "better-sqlite3": "^11.10.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
