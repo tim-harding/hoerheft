@@ -1,9 +1,12 @@
-# Production compose file for Hetzner: pulls the image built by
-# .github/workflows/docker-publish.yml instead of building locally.
-# Used by scripts/deploy-watch.sh. See README.md → Deploying on Hetzner.
+# Production compose file for Hetzner. Unlike docker-compose.yml, this does
+# NOT build or pull from a registry — scripts/deploy-watch.sh downloads the
+# image tarball from the project's GitHub Release and `docker load`s it
+# under the tag below, so compose just runs whatever was last loaded.
+# See README.md → Deploying on Hetzner.
 services:
   hoerheft:
-    image: ghcr.io/tim-harding/hoerheft:latest
+    image: hoerheft:latest
+    pull_policy: never
     restart: unless-stopped
     ports:
       - "3000:3000"
