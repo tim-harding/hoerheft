@@ -8,3 +8,6 @@ data/
 *.db-shm
 .env
 .DS_Store
+.deploy-state/
+*.tar.gz
+*.tar.gz.sha256

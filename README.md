@@ -30,38 +30,31 @@ npm start        # serves the built frontend + API from one process on $PORT
 
 ## Continuous deployment
 
-`.github/workflows/docker-publish.yml` builds the Docker image and pushes it to GitHub Container Registry on every push to `main` (and on manual dispatch), tagged both `:latest` and `:<short-sha>`. No secrets to configure — it uses the repo's built-in `GITHUB_TOKEN`.
+`.github/workflows/docker-release.yml` builds the Docker image on every push to `main` (and on manual dispatch), saves it with `docker save` as a gzipped tarball, and uploads it — plus a `.sha256` checksum — as assets on a rolling `latest` GitHub Release. No secrets to configure (uses the repo's built-in `GITHUB_TOKEN`), and no container registry involved: **release assets on a public repo are downloadable with plain `curl`, no auth or visibility toggle needed.**
 
-`ghcr.io/tim-harding/hoerheft` packages default to **private** even in a public repo. Either:
+`scripts/deploy-watch.sh` is the other half: run it from cron on the Hetzner box. Each run:
 
-- make the package public once (repo → **Packages** tab → hoerheft package → **Package settings** → change visibility), or
-- authenticate pulls on the server with a [personal access token](https://github.com/settings/tokens) scoped to `read:packages` (see step 3 below).
-
-`scripts/deploy-watch.sh` is the other half: run it from cron on the Hetzner box and it pulls the image, compares its digest to what's currently running, and redeploys only if something changed.
+1. `curl`s the release's `.sha256` file and compares it to the checksum of what's currently deployed (tracked in `.deploy-state/deployed.sha256`).
+2. If unchanged, exits — no-op.
+3. If changed, downloads the tarball, verifies its checksum, `docker load`s it, and runs `docker compose up -d`.
 
 ## Deploying on Hetzner
 
-The simplest path is a small CPX/CX instance running Docker, pulling the image the GitHub Action publishes.
+The simplest path is a small CPX/CX instance running Docker, fetching the image the GitHub Action publishes.
 
 1. **Provision a server** (Hetzner Cloud console or `hcloud`), Ubuntu/Debian image, with Docker + the Docker Compose plugin installed.
-2. **Copy the repo** to the server (`git clone https://github.com/tim-harding/hoerheft /opt/hoerheft`). You only need this for `docker-compose.prod.yml`, `scripts/deploy-watch.sh`, and `.env` — the app itself ships as the built image, not source.
-3. **Authenticate to GHCR** (skip if you made the package public):
-
-   ```bash
-   echo "$GITHUB_PAT" | docker login ghcr.io -u <your-github-username> --password-stdin
-   ```
-
-4. **Create `.env`** in `/opt/hoerheft` from `.env.example` with your real `ANTHROPIC_API_KEY`.
-5. **Start it:**
+2. **Copy the repo** to the server (`git clone https://github.com/tim-harding/hoerheft /opt/hoerheft`). You only need this for `docker-compose.prod.yml`, `scripts/deploy-watch.sh`, and `.env` — the app itself ships as a release asset, not source.
+3. **Create `.env`** in `/opt/hoerheft` from `.env.example` with your real `ANTHROPIC_API_KEY`.
+4. **Fetch and start it once manually** (after the workflow has run at least once on `main`, so the `latest` release exists):
 
    ```bash
    cd /opt/hoerheft
-   docker compose -f docker-compose.prod.yml up -d
+   scripts/deploy-watch.sh
    ```
 
-   This pulls `ghcr.io/tim-harding/hoerheft:latest`, runs the app on port 3000, and persists SQLite data in the named volume `hoerheft-data` (mounted at `/data`) — so a redeploy doesn't lose the notebook.
+   This downloads the current release's image tarball, `docker load`s it, and runs `docker compose -f docker-compose.prod.yml up -d`, persisting SQLite data in the named volume `hoerheft-data` (mounted at `/data`) — so a redeploy doesn't lose the notebook.
 
-6. **Put a reverse proxy in front** for TLS — e.g. [Caddy](https://caddyserver.com/) is the least fuss on a small Hetzner box:
+5. **Put a reverse proxy in front** for TLS — e.g. [Caddy](https://caddyserver.com/) is the least fuss on a small Hetzner box:
 
    ```caddyfile
    hoerheft.example.com {
@@ -71,7 +64,7 @@ The simplest path is a small CPX/CX instance running Docker, pulling the image t
 
    Caddy auto-provisions and renews Let's Encrypt certs. (Nginx + certbot works too if you already run that stack.)
 
-7. **Wire up auto-deploy via cron** so new images built by CI get picked up automatically:
+6. **Wire up auto-deploy via cron** so new images built by CI get picked up automatically:
 
    ```bash
    crontab -e
@@ -79,13 +72,13 @@ The simplest path is a small CPX/CX instance running Docker, pulling the image t
    */5 * * * * /opt/hoerheft/scripts/deploy-watch.sh >> /var/log/hoerheft-deploy.log 2>&1
    ```
 
-   Every 5 minutes it runs `docker compose pull`, and only if the image actually changed does it `docker compose up -d` and prune the old layers — otherwise it's a no-op. A `flock` guard prevents overlapping runs if a pull is ever slow. Check `/var/log/hoerheft-deploy.log` to confirm it's picking up deploys.
+   A `flock` guard prevents overlapping runs if a download is ever slow. Check `/var/log/hoerheft-deploy.log` to confirm it's picking up deploys.
 
-8. **Back up `/data`** periodically (it's just one SQLite file) — e.g. a cron job that copies the Docker volume or runs `sqlite3 .backup` off-box.
+7. **Back up `/data`** periodically (it's just one SQLite file) — e.g. a cron job that copies the Docker volume or runs `sqlite3 .backup` off-box.
 
-### Building locally instead of pulling from GHCR
+### Building locally instead of fetching a release
 
-`docker-compose.yml` (no `.prod` suffix) still builds the image from source with `docker compose up -d --build` — useful for local testing or if you'd rather not depend on GHCR at all.
+`docker-compose.yml` (no `.prod` suffix) still builds the image from source with `docker compose up -d --build` — useful for local testing or if you'd rather not depend on the CI-published artifact at all.
 
 ### Without Docker
 
